@@ -1,0 +1,38 @@
+name: 6F PR Validation
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  validate:
+    name: Check Python and environment
+    runs-on: ubuntu-latest
+    steps:
+      # Fetch the proposed commit without granting write access.
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      # Parse the file without importing it. Report both problems in one run.
+      - name: Validate app.py
+        run: |
+          python -I - <<'PY'
+          from pathlib import Path
+          import re
+          file = Path('app/app.py')
+          if file.is_symlink() or not file.is_file() or file.stat().st_size > 60000:
+              raise SystemExit("Expected a small app/app.py file")
+          text = file.read_text()
+          failed = False
+          try:
+              compile(text, 'app/app.py', 'exec')
+          except SyntaxError as exc:
+              print(f"::error file=app/app.py,line={exc.lineno}::Python syntax error")
+              failed = True
+          values = re.findall(r'^ENVIRONMENT[ \t]*=[ \t]*"([^"\n]*)"[ \t]*$', text, re.M)
+          if values not in (['Dev'], ['Prod']):
+              print('::error::Use ENVIRONMENT = "Dev" or "Prod" on one line')
+              failed = True
+          raise SystemExit(int(failed))
+          PY
